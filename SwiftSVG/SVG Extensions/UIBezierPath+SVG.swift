@@ -41,17 +41,26 @@
 public extension UIBezierPath {
     
     /**
-     Parses a single path string. Parses synchronously.
+     Parses a single path string. Parses synchronously, with the same lexer and
+     commands as `SVGPath(singlePathString:)`, but builds the path directly
+     instead of through `SVGPath`, whose `svgLayer` is a `CAShapeLayer`.
+     Creating no layer means this is safe on any thread: a layer created, changed
+     or released off the main thread opens a Core Animation transaction there.
      - Parameter pathString: The path `d` string to parse.
      */
     convenience init(pathString: String) {
-        let singlePath = SVGPath(singlePathString: pathString)
-        guard let cgPath = singlePath.svgLayer.path else {
-            self.init()
-            return
-        }
         #if os(iOS) || os(tvOS)
-        self.init(cgPath: cgPath)
+        self.init()
+        let workingString = pathString.trimWhitespace()
+        assert(workingString.hasPrefix("M") || workingString.hasPrefix("m"), "Path d attribute must begin with MoveTo Command (\"M\")")
+        autoreleasepool { () -> () in
+            self.move(to: CGPoint.zero)
+            var previousCommand: PreviousCommand? = nil
+            for thisPathCommand in PathDLexer(pathString: workingString) {
+                thisPathCommand.execute(on: self, previousCommand: previousCommand)
+                previousCommand = thisPathCommand
+            }
+        }
         #elseif os(OSX)
         self.init()
         #endif
